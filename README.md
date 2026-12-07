@@ -33,11 +33,14 @@ Writes `contacts_verified.csv` alongside the input, with these columns appended:
 ### Options
 
 ```
-python verify_list.py INPUT_CSV [--email-column NAME] [--output PATH]
+python verify_list.py INPUT_CSV [--email-column NAME] [--output PATH] [--max-wait SECONDS]
 ```
 
 - `--email-column` — defaults to `email`
 - `--output` — defaults to `<input>_verified.csv`
+- `--max-wait` — how long to wait for the job, in seconds. Defaults to `3600`. If the job is still running after that, the script prints the job ID and a `curl` command to download the results once it finishes (the job keeps running on MailValid's side)
+
+Addresses are trimmed before they're submitted, and results are matched back to your rows ignoring case and surrounding spaces, the same way MailValid normalizes them.
 
 ### Limits
 
