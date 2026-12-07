@@ -22,7 +22,7 @@ import requests
 BASE_URL = "https://mailvalid.io/api/v1"
 POLL_INTERVAL_S = 3
 MAX_WAIT_S = 600
-BULK_LIMIT = 10_000  # matches the API's max emails per bulk submission
+BULK_LIMIT = 100_000  # API max emails per bulk job on paid plans (free plan: 100)
 
 
 def submit_job(emails: list[str], api_key: str) -> dict:
@@ -87,7 +87,7 @@ def main():
     if len(rows) > BULK_LIMIT:
         sys.exit(
             f"{len(rows)} rows exceeds the {BULK_LIMIT}-email bulk limit "
-            f"(your plan's actual limit may be lower — see the rate limits in mailvalid.io/docs). "
+            f"(the free plan allows 100 — see mailvalid.io/docs/rate-limits). "
             f"Split the file and run this script per chunk."
         )
 
