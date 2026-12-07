@@ -41,7 +41,9 @@ python verify_list.py INPUT_CSV [--email-column NAME] [--output PATH]
 
 ### Limits
 
-A single bulk submission accepts up to 10,000 emails (lower on the Free/Starter/Growth plans — check the rate-limit table in the docs for your plan's actual `Max Emails/Bulk`). For larger files, split the CSV and run the script per chunk.
+A single bulk submission accepts up to 100,000 emails on any paid plan (MailValid Plus or pay-as-you-go) and 100 on the free plan — see [rate limits](https://mailvalid.io/docs/rate-limits). For larger files, split the CSV and run the script per chunk.
+
+Credits: 1 per `valid`, `invalid`, `catch_all` or `do_not_mail` result. `unknown` results and duplicates within the file are free, and credits never expire.
 
 ## What to do with the results
 
