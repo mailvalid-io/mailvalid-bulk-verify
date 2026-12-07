@@ -21,7 +21,7 @@ import requests
 
 BASE_URL = "https://mailvalid.io/api/v1"
 POLL_INTERVAL_S = 3
-MAX_WAIT_S = 600
+DEFAULT_MAX_WAIT_S = 3600
 BULK_LIMIT = 100_000  # API max emails per bulk job on paid plans (free plan: 100)
 
 
@@ -38,15 +38,29 @@ def submit_job(emails: list[str], api_key: str) -> dict:
     return r.json()
 
 
-def poll_job(job_id: str, api_key: str) -> dict:
+def normalize(email: str) -> str:
+    """MailValid trims and lowercases addresses, so match results on the same form."""
+    return (email or "").strip().lower()
+
+
+def poll_job(job_id: str, api_key: str, max_wait_s: int) -> dict:
     waited = 0
-    while waited < MAX_WAIT_S:
+    while waited < max_wait_s:
         r = requests.get(
             f"{BASE_URL}/verify/bulk/{job_id}",
             headers={"X-API-Key": api_key},
-            timeout=15,
+            timeout=60,
         )
-        r.raise_for_status()
+        if r.status_code == 429:
+            try:
+                delay = max(1, int(r.headers.get("Retry-After", "5")))
+            except ValueError:
+                delay = 5
+            time.sleep(delay)
+            waited += delay
+            continue
+        if not r.ok:
+            sys.exit(f"Failed to check job {job_id} ({r.status_code}): {r.text[:200]}")
         job = r.json()
 
         if job["status"] == "completed":
@@ -60,7 +74,12 @@ def poll_job(job_id: str, api_key: str) -> dict:
         time.sleep(POLL_INTERVAL_S)
         waited += POLL_INTERVAL_S
 
-    sys.exit(f"Bulk job {job_id} did not complete within {MAX_WAIT_S}s.")
+    sys.exit(
+        f"Bulk job {job_id} is still running after {max_wait_s}s. It keeps running on MailValid's side "
+        f"and its credits are still used. Download the results when it finishes:\n"
+        f'  curl "{BASE_URL}/verify/bulk/{job_id}/download?format=csv" -H "X-API-Key: $MAILVALID_API_KEY" -o results.csv\n'
+        f"or run this script again with a larger --max-wait."
+    )
 
 
 def main():
@@ -68,6 +87,12 @@ def main():
     parser.add_argument("input_csv", help="Path to the input CSV")
     parser.add_argument("--email-column", default="email", help="Name of the column containing email addresses")
     parser.add_argument("--output", default=None, help="Path for the annotated output CSV")
+    parser.add_argument(
+        "--max-wait",
+        type=int,
+        default=DEFAULT_MAX_WAIT_S,
+        help=f"Seconds to wait for the job to finish (default {DEFAULT_MAX_WAIT_S})",
+    )
     args = parser.parse_args()
 
     api_key = os.environ.get("MAILVALID_API_KEY")
@@ -91,15 +116,15 @@ def main():
             f"Split the file and run this script per chunk."
         )
 
-    emails = [row[args.email_column] for row in rows]
+    emails = [(row[args.email_column] or "").strip() for row in rows]
 
     print(f"Submitting {len(emails)} addresses...")
     job = submit_job(emails, api_key)
     print(f"Job {job['job_id']} queued, {job['credits_reserved']} credits reserved.")
 
-    completed = poll_job(job["job_id"], api_key)
+    completed = poll_job(job["job_id"], api_key, args.max_wait)
 
-    results_by_email = {r["email"]: r for r in completed.get("results", [])}
+    results_by_email = {normalize(r["email"]): r for r in completed.get("results") or []}
 
     extra_fields = [
         "mv_status",
@@ -114,7 +139,7 @@ def main():
     fieldnames = list(rows[0].keys()) + extra_fields
 
     for row in rows:
-        result = results_by_email.get(row[args.email_column], {})
+        result = results_by_email.get(normalize(row[args.email_column]), {})
         row["mv_status"] = result.get("status", "unknown")
         row["mv_is_valid"] = result.get("is_valid", False)
         row["mv_is_disposable"] = result.get("is_disposable", False)
@@ -129,11 +154,10 @@ def main():
         writer.writeheader()
         writer.writerows(rows)
 
-    print(
-        f"\nDone. {completed.get('valid_count', 0)} valid, "
-        f"{completed.get('invalid_count', 0)} invalid, "
-        f"{completed.get('credits_used', 0)} credits used."
-    )
+    summary = f"\nDone. {completed.get('valid_count', 0)} valid, {completed.get('invalid_count', 0)} invalid"
+    if "credits_used" in completed:
+        summary += f", {completed['credits_used']} credits used"
+    print(summary + ".")
     print(f"Wrote {output_path}")
 
 
